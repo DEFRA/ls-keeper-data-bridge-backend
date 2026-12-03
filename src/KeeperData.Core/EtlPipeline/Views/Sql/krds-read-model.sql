@@ -182,13 +182,16 @@ CREATE OR REPLACE TEMP MACRO null_placeholder(value) AS (
 );
 
 -- DuckDB has no initcap. Word-wise, so a multi-word value keeps every initial.
+--
+-- Every lambda in this script uses the lambda keyword: DuckDB has deprecated the single-arrow form
+-- (x -> ...) and will stop accepting it by default, which would fail the read model on an upgrade.
 CREATE OR REPLACE TEMP MACRO title_case(value) AS (
     CASE WHEN null_dash(value) IS NULL THEN NULL ELSE
         array_to_string(
             list_transform(
                 string_split(lower(null_dash(value)), ' '),
-                word -> CASE WHEN length(word) = 0 THEN word
-                             ELSE upper(word[1]) || word[2:] END
+                lambda word: CASE WHEN length(word) = 0 THEN word
+                                  ELSE upper(word[1]) || word[2:] END
             ),
             ' '
         )
@@ -207,8 +210,8 @@ CREATE OR REPLACE TEMP MACRO epoch_seconds(value) AS (
 -- empty list rather than a null one, so lists can be concatenated without a guard.
 CREATE OR REPLACE TEMP MACRO contact_values(value) AS (
     list_filter(
-        list_transform(string_split(COALESCE(value, ''), ','), token -> null_dash(token)),
-        token -> token IS NOT NULL)
+        list_transform(string_split(COALESCE(value, ''), ','), lambda token: null_dash(token)),
+        lambda token: token IS NOT NULL)
 );
 
 -- Email is looked up, not just displayed, and the source capitalises it inconsistently. The obvious
@@ -218,13 +221,13 @@ CREATE OR REPLACE TEMP MACRO contact_values(value) AS (
 -- equality match; callers lower-case the term they search for. Matching NOCASE instead costs a
 -- full scan.
 CREATE OR REPLACE TEMP MACRO email_values(value) AS (
-    list_transform(contact_values(value), token -> lower(token))
+    list_transform(contact_values(value), lambda token: lower(token))
 );
 
 -- Drops a value where it repeats, so each keeps the position it was first listed at. list_distinct
 -- would not do: it makes no promise about order, and the first value is the one Party carries.
 CREATE OR REPLACE TEMP MACRO distinct_in_order(items) AS (
-    list_filter(items, (item, position) -> list_position(items, item) = position)
+    list_filter(items, lambda item, position: list_position(items, item) = position)
 );
 
 CREATE OR REPLACE TEMP MACRO valid_cphh(value) AS (

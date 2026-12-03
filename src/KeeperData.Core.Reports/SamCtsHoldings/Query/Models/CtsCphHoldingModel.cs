@@ -14,11 +14,14 @@ public class CtsCphHoldingModel
     public string? LocationName => Holding.GetValueOrDefault(DataFields.CtsCphHoldingFields.AdrName)?.ToString();
 
 
+    /// <summary>
+    /// Trimmed, as SAM's values are, so that padding never reads as a difference between the systems.
+    /// </summary>
     public string[] GetEmailAddresses()
     {
         var emails = Keepers.Data
-            .Select(x => x[DataFields.CtsKeeperFields.ParEmailAddress]?.ToString())
-            .Where(s => !string.IsNullOrWhiteSpace(s))
+            .Select(x => x[DataFields.CtsKeeperFields.ParEmailAddress]?.ToString()?.Trim())
+            .Where(s => !string.IsNullOrEmpty(s))
             .Select(s => s!)
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToArray();
@@ -42,7 +45,8 @@ public class CtsCphHoldingModel
 
         return [.. holdingNumbers
             .Concat(keeperNumbers)
-            .Where(s => !string.IsNullOrWhiteSpace(s))
+            .Select(s => s?.Trim())
+            .Where(s => !string.IsNullOrEmpty(s))
             .Select(s => s!)
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .Order()];

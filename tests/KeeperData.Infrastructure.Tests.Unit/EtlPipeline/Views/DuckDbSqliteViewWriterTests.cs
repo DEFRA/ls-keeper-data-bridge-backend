@@ -438,6 +438,34 @@ public sealed class DuckDbSqliteViewWriterTests : IDisposable
             .Should().Contain("ix_party_contact_type_value");
     }
 
+    /// <summary>The API reads a page of holdings' contacts by party, which only the primary key's own
+    /// index serves: without it, every page would scan the whole table.</summary>
+    [Fact]
+    public async Task Serves_a_partys_contacts_through_the_primary_key()
+    {
+        var target = await RunAsync();
+
+        QueryPlan(target, "SELECT Type, Value FROM PartyContact WHERE PartyId = 'any' ORDER BY Type, Ordinal")
+            .Should().Contain("USING INDEX sqlite_autoindex_PartyContact_1 (PartyId=?)");
+    }
+
+    /// <summary>DuckDB has deprecated the single-arrow lambda (x -> ...) and will reject it by default
+    /// from its next release, so the whole transformation is run here the way that release will.</summary>
+    [Fact]
+    public async Task Uses_no_deprecated_lambda_syntax()
+    {
+        var target = Path.Combine(_workingDirectory, "no-arrow-lambdas.sqlite");
+        IReadOnlyList<SqliteViewPart> parts =
+        [
+            new SqliteViewPart("disable-arrow-lambdas", "SET lambda_syntax = 'DISABLE_SINGLE_ARROW';", [], [], Required: true),
+            .. SqliteViewDefinition.Parts
+        ];
+
+        var result = await Sut().WriteAsync(new SqliteViewWriteRequest(_sourcePath, target, parts, QueryDate));
+
+        result.Tables.Select(table => table.Name).Should().Equal(SqliteViewDefinition.TableNames);
+    }
+
     /// <summary>The extracts now carry each contact column as a comma-separated list. Every value in
     /// one is a contact of its own: trimmed, folded where it is an email, dropped where it is a
     /// sentinel or repeats an earlier one, and numbered in the order the source lists it.</summary>

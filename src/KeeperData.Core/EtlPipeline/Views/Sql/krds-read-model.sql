@@ -18,6 +18,7 @@ DROP TABLE IF EXISTS target.PartyRole;
 DROP TABLE IF EXISTS target.HoldingAnimalProfile;
 DROP TABLE IF EXISTS target.Herd;
 DROP TABLE IF EXISTS target.Holding;
+DROP TABLE IF EXISTS target.PartyContact;
 DROP TABLE IF EXISTS target.Party;
 
 CREATE TABLE target.Party (
@@ -29,6 +30,7 @@ CREATE TABLE target.Party (
     Initials TEXT,
     FamilyName TEXT,
     OrganisationName TEXT,
+    -- The first of each of the party's contact lists. PartyContact holds every value.
     Telephone TEXT,
     Mobile TEXT,
     Email TEXT,
@@ -40,6 +42,18 @@ CREATE TABLE target.Party (
     AddressPostcode TEXT,
     AddressCountryCode TEXT,
     Roles TEXT
+);
+
+-- One row per contact value. The extracts carry TELEPHONE_NUMBER, MOBILE_NUMBER and
+-- INTERNET_EMAIL_ADDRESS as comma-separated lists, so a party can have several of each. Ordinal is
+-- the value's 1-based position in its list. Nothing references this table, so it is keyed on what
+-- identifies a value rather than on a derived Id.
+CREATE TABLE target.PartyContact (
+    PartyId TEXT NOT NULL,
+    Type TEXT NOT NULL CHECK (Type IN ('email', 'telephone', 'mobile')),
+    Value TEXT NOT NULL,
+    Ordinal INTEGER NOT NULL,
+    PRIMARY KEY (PartyId, Type, Value)
 );
 
 CREATE TABLE target.Holding (
@@ -168,13 +182,16 @@ CREATE OR REPLACE TEMP MACRO null_placeholder(value) AS (
 );
 
 -- DuckDB has no initcap. Word-wise, so a multi-word value keeps every initial.
+--
+-- Every lambda in this script uses the lambda keyword: DuckDB has deprecated the single-arrow form
+-- (x -> ...) and will stop accepting it by default, which would fail the read model on an upgrade.
 CREATE OR REPLACE TEMP MACRO title_case(value) AS (
     CASE WHEN null_dash(value) IS NULL THEN NULL ELSE
         array_to_string(
             list_transform(
                 string_split(lower(null_dash(value)), ' '),
-                word -> CASE WHEN length(word) = 0 THEN word
-                             ELSE upper(word[1]) || word[2:] END
+                lambda word: CASE WHEN length(word) = 0 THEN word
+                                  ELSE upper(word[1]) || word[2:] END
             ),
             ' '
         )
@@ -188,13 +205,29 @@ CREATE OR REPLACE TEMP MACRO epoch_seconds(value) AS (
     epoch(TRY_CAST(null_dash(value) AS TIMESTAMP))::BIGINT
 );
 
+-- The contact columns are comma-separated lists, and each value in one is judged on its own: trimmed,
+-- and dropped where it is a sentinel, so ' a , - ,' is the single value 'a'. A null column is an
+-- empty list rather than a null one, so lists can be concatenated without a guard.
+CREATE OR REPLACE TEMP MACRO contact_values(value) AS (
+    list_filter(
+        list_transform(string_split(COALESCE(value, ''), ','), lambda token: null_dash(token)),
+        lambda token: token IS NOT NULL)
+);
+
 -- Email is looked up, not just displayed, and the source capitalises it inconsistently. The obvious
 -- fixes are both unavailable here: DuckDB rejects CREATE INDEX ... COLLATE, and a column-level
 -- COLLATE NOCASE is accepted but dropped on the way into SQLite, so the index would silently stay
--- case-sensitive. Folding the stored value keeps ix_party_email usable for an equality match;
--- callers lower-case the term they search for. Matching NOCASE instead costs a full scan.
-CREATE OR REPLACE TEMP MACRO normalized_email(value) AS (
-    lower(null_dash(value))
+-- case-sensitive. Folding each stored value keeps ix_party_contact_type_value usable for an
+-- equality match; callers lower-case the term they search for. Matching NOCASE instead costs a
+-- full scan.
+CREATE OR REPLACE TEMP MACRO email_values(value) AS (
+    list_transform(contact_values(value), lambda token: lower(token))
+);
+
+-- Drops a value where it repeats, so each keeps the position it was first listed at. list_distinct
+-- would not do: it makes no promise about order, and the first value is the one Party carries.
+CREATE OR REPLACE TEMP MACRO distinct_in_order(items) AS (
+    list_filter(items, lambda item, position: list_position(items, item) = position)
 );
 
 CREATE OR REPLACE TEMP MACRO valid_cphh(value) AS (
@@ -224,9 +257,12 @@ SELECT
     COALESCE(null_dash(p.PERSON_INITIALS), null_dash(h.PERSON_INITIALS)) AS PERSON_INITIALS,
     COALESCE(null_dash(p.PERSON_FAMILY_NAME), null_dash(h.PERSON_FAMILY_NAME)) AS PERSON_FAMILY_NAME,
     COALESCE(null_placeholder(p.ORGANISATION_NAME), null_placeholder(h.ORGANISATION_NAME)) AS ORGANISATION_NAME,
-    COALESCE(null_dash(p.TELEPHONE_NUMBER), null_dash(h.TELEPHONE_NUMBER)) AS TELEPHONE_NUMBER,
-    COALESCE(null_dash(p.MOBILE_NUMBER), null_dash(h.MOBILE_NUMBER)) AS MOBILE_NUMBER,
-    COALESCE(null_dash(p.INTERNET_EMAIL_ADDRESS), null_dash(h.INTERNET_EMAIL_ADDRESS)) AS INTERNET_EMAIL_ADDRESS,
+    -- Contact details are lists, so the two extracts are merged rather than one chosen: sam_party's
+    -- values first, then any the holder adds. The first value is therefore still sam_party's where
+    -- it has one and the holder's where it does not, exactly as the fallback above picks.
+    distinct_in_order(contact_values(p.TELEPHONE_NUMBER) || contact_values(h.TELEPHONE_NUMBER)) AS TELEPHONE_NUMBERS,
+    distinct_in_order(contact_values(p.MOBILE_NUMBER) || contact_values(h.MOBILE_NUMBER)) AS MOBILE_NUMBERS,
+    distinct_in_order(email_values(p.INTERNET_EMAIL_ADDRESS) || email_values(h.INTERNET_EMAIL_ADDRESS)) AS EMAIL_ADDRESSES,
     COALESCE(null_dash(p.PAON_DESCRIPTION), null_dash(h.PAON_DESCRIPTION)) AS PAON_DESCRIPTION,
     COALESCE(null_dash(p.STREET), null_dash(h.STREET)) AS STREET,
     COALESCE(null_dash(p.TOWN), null_dash(h.TOWN)) AS TOWN,
@@ -255,9 +291,9 @@ SELECT
     null_dash(PERSON_INITIALS),
     null_dash(PERSON_FAMILY_NAME),
     null_dash(ORGANISATION_NAME),
-    null_dash(TELEPHONE_NUMBER),
-    null_dash(MOBILE_NUMBER),
-    normalized_email(INTERNET_EMAIL_ADDRESS),
+    TELEPHONE_NUMBERS[1],
+    MOBILE_NUMBERS[1],
+    EMAIL_ADDRESSES[1],
     null_dash(PAON_DESCRIPTION),
     null_dash(STREET),
     null_dash(TOWN),
@@ -267,6 +303,25 @@ SELECT
     null_dash(COUNTRY_CODE),
     null_dash(ROLES)
 FROM normalized_party;
+
+-- The three lists are unnested in one pass over normalized_party rather than one pass each. Rows go
+-- in in key order: SQLite then appends to the primary key's index rather than inserting all over it,
+-- which is markedly cheaper, and a party's contacts sit together for the API, which reads them by
+-- party.
+INSERT INTO target.PartyContact
+SELECT
+    source_guid('party', party.PARTY_ID),
+    list.Type,
+    contact.Value,
+    contact.Ordinal
+FROM normalized_party party,
+     UNNEST([
+         {'Type': 'telephone', 'Values': party.TELEPHONE_NUMBERS},
+         {'Type': 'mobile', 'Values': party.MOBILE_NUMBERS},
+         {'Type': 'email', 'Values': party.EMAIL_ADDRESSES}
+     ]) AS lists(list),
+     UNNEST(list.Values) WITH ORDINALITY AS contact(Value, Ordinal)
+ORDER BY 1, 2, 3;
 
 -- The extract may omit an attribute column entirely rather than carrying it as blanks. The merge
 -- can only nullify a column some earlier file carried: one dropped before the baseline was built -
@@ -518,6 +573,7 @@ WHERE role.HerdId IS NULL
     OR herd.Id IS NOT NULL;
 
 CREATE INDEX ix_party_email ON target.main.Party (Email);
+CREATE INDEX ix_party_contact_type_value ON target.main.PartyContact (Type, Value);
 CREATE INDEX ix_holding_cph ON target.main.Holding (Cph);
 CREATE INDEX ix_herd_holding ON target.main.Herd (HoldingId);
 CREATE INDEX ix_party_role_herd_role ON target.main.PartyRole (HerdId, Role);

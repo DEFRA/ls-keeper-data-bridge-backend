@@ -17,6 +17,8 @@
     <PackageReference Include="Elastic.Serilog.Enrichers.Web" Version="9.0.0" />
     <PackageReference Include="GovukNotify" Version="8.1.0" />
     <PackageReference Include="Microsoft.AspNetCore.HeaderPropagation" Version="10.0.11" />
+    <!-- Lifts the vulnerable 2.3.0 pulled in transitively (GHSA-6527-9fp8-r4x6). -->
+    <PackageReference Include="Microsoft.AspNetCore.WebUtilities" Version="10.0.15" />
     <PackageReference Include="MongoDB.Driver" Version="3.11.0" />
     <!-- Driver 3.x moved MONGODB-AWS out of MongoDB.Driver; keep this version in step with it. -->
     <PackageReference Include="MongoDB.Driver.Authentication.AWS" Version="3.11.0" />

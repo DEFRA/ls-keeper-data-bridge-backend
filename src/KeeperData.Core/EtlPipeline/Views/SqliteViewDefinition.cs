@@ -29,7 +29,7 @@ public static class SqliteViewDefinition
         Part(
             "krds-read-model",
             ["sam_party", "sam_cph_holder", "sam_herd", "sam_cph_holdings"],
-            ["Party", "Holding", "Herd", "HoldingAnimalProfile", "PartyRole"],
+            ["Party", "PartyContact", "Holding", "Herd", "HoldingAnimalProfile", "PartyRole"],
             required: true),
         Part(
             "cts-open-locations",

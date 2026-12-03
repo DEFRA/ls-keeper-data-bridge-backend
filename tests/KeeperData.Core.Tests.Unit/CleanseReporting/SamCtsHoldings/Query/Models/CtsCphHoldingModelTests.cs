@@ -79,6 +79,31 @@ public class CtsCphHoldingModelTests
         model.GetPhoneNumbers().Should().BeEmpty();
     }
 
+    [Fact]
+    public void GetPhoneNumbers_ShouldTrimValuesSoPaddingIsNotADifference()
+    {
+        var model = CreateModel(
+            holding: new Dictionary<string, object?>
+            {
+                [DataFields.CtsCphHoldingFields.LidFullIdentifier] = "UK-12/345/6789",
+                [DataFields.CtsCphHoldingFields.AdrName] = "Farm",
+                [DataFields.CtsCphHoldingFields.LocMobileNumber] = " 07700000001 ",
+                [DataFields.CtsCphHoldingFields.LocTelNumber] = "   ",
+            },
+            keeperData: new[]
+            {
+                new Dictionary<string, object?>
+                {
+                    [DataFields.CtsKeeperFields.ParEmailAddress] = " a@test.com ",
+                    [DataFields.CtsKeeperFields.ParMobileNumber] = "07700000001",
+                    [DataFields.CtsKeeperFields.ParTelNumber] = null,
+                }
+            });
+
+        model.GetPhoneNumbers().Should().Equal("07700000001");
+        model.GetEmailAddresses().Should().Equal("a@test.com");
+    }
+
     private static CtsCphHoldingModel CreateModel(
         Dictionary<string, object?>? holding = null,
         Dictionary<string, object?>[]? keeperData = null)

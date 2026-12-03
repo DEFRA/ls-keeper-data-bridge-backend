@@ -304,7 +304,10 @@ SELECT
     null_dash(ROLES)
 FROM normalized_party;
 
--- The three lists are unnested in one pass over normalized_party rather than one pass each.
+-- The three lists are unnested in one pass over normalized_party rather than one pass each. Rows go
+-- in in key order: SQLite then appends to the primary key's index rather than inserting all over it,
+-- which is markedly cheaper, and a party's contacts sit together for the API, which reads them by
+-- party.
 INSERT INTO target.PartyContact
 SELECT
     source_guid('party', party.PARTY_ID),
@@ -317,7 +320,8 @@ FROM normalized_party party,
          {'Type': 'mobile', 'Values': party.MOBILE_NUMBERS},
          {'Type': 'email', 'Values': party.EMAIL_ADDRESSES}
      ]) AS lists(list),
-     UNNEST(list.Values) WITH ORDINALITY AS contact(Value, Ordinal);
+     UNNEST(list.Values) WITH ORDINALITY AS contact(Value, Ordinal)
+ORDER BY 1, 2, 3;
 
 -- The extract may omit an attribute column entirely rather than carrying it as blanks. The merge
 -- can only nullify a column some earlier file carried: one dropped before the baseline was built -

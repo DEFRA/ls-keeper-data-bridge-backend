@@ -60,6 +60,17 @@ public class Rule06_And_Rule12_EmailRulesTests
     }
 
     [Fact]
+    public void WhenSamListsEveryCtsEmailInOneCommaSeparatedValue_NeitherRuleShouldApply()
+    {
+        var context = CtsSamRuleContextBuilder.Build(
+            ctsEmails: ["a@farm.uk", "b@farm.uk"],
+            samEmails: ["a@farm.uk, b@farm.uk"]);
+
+        _rule12.AppliesTo(context).Should().BeFalse();
+        _rule06.AppliesTo(context).Should().BeFalse();
+    }
+
+    [Fact]
     public void WhenSamHoldingMissing_NeitherRuleShouldApply()
     {
         var context = CtsSamRuleContextBuilder.Build(includeSam: false, ctsEmails: ["a@farm.uk"]);

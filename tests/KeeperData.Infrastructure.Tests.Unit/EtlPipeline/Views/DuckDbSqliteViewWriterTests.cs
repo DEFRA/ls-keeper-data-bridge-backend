@@ -80,7 +80,7 @@ public sealed class DuckDbSqliteViewWriterTests : IDisposable
             source, target, SqliteViewDefinition.Parts, QueryDate));
 
         result.Tables.Select(table => table.Name).Should().Equal(
-            "Party", "Holding", "Herd", "HoldingAnimalProfile", "PartyRole");
+            "Party", "PartyContact", "Holding", "Herd", "HoldingAnimalProfile", "PartyRole");
 
         Scalar(target, "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='CtsOpenLocation'")
             .Should().Be(0L, "an absent table tells a reader CTS was never loaded; an empty one would not");
@@ -205,6 +205,7 @@ public sealed class DuckDbSqliteViewWriterTests : IDisposable
         result.Tables.Should().BeEquivalentTo(new[]
         {
             new SqliteViewTable("Party", 6),
+            new SqliteViewTable("PartyContact", 13),
             new SqliteViewTable("Holding", 4),
             new SqliteViewTable("Herd", 1),
             new SqliteViewTable("HoldingAnimalProfile", 2),
@@ -242,6 +243,10 @@ public sealed class DuckDbSqliteViewWriterTests : IDisposable
                         "ifnull(AddressCountryCode,'<null>') " +
                         "FROM Party WHERE SourcePartyId='P6'")
             .Should().Equal(["<null>|<null>|<null>|<null>|<null>|<null>|<null>"]);
+
+        Scalar(target, "SELECT count(*) FROM PartyContact c JOIN Party p ON p.Id = c.PartyId " +
+                       "WHERE p.SourcePartyId='P6'")
+            .Should().Be(0L, "a sentinel is no contact at all, not a contact with an empty value");
     }
 
     [Fact]
@@ -423,10 +428,58 @@ public sealed class DuckDbSqliteViewWriterTests : IDisposable
         Strings(target, "SELECT Email FROM Party WHERE SourcePartyId='P1'")
             .Should().Equal(["alan.archer@example.test"], "the source capitalises email inconsistently");
 
-        // The point of folding: an equality match finds the row, which is what keeps ix_party_email
-        // usable. Matching COLLATE NOCASE instead would work but could not use the index.
-        Scalar(target, "SELECT count(*) FROM Party WHERE Email = 'alan.archer@example.test'")
-            .Should().Be(1L);
+        // The point of folding: an equality match finds the row, which is what keeps the index
+        // usable. Matching COLLATE NOCASE instead would work but could not use it.
+        Strings(target, "SELECT p.SourcePartyId FROM PartyContact c JOIN Party p ON p.Id = c.PartyId " +
+                        "WHERE c.Type = 'email' AND c.Value = 'alan.archer@example.test'")
+            .Should().Equal(["P1"]);
+
+        QueryPlan(target, "SELECT PartyId FROM PartyContact WHERE Type = 'email' AND Value = 'alan.archer@example.test'")
+            .Should().Contain("ix_party_contact_type_value");
+    }
+
+    /// <summary>The extracts now carry each contact column as a comma-separated list. Every value in
+    /// one is a contact of its own: trimmed, folded where it is an email, dropped where it is a
+    /// sentinel or repeats an earlier one, and numbered in the order the source lists it.</summary>
+    [Fact]
+    public async Task Splits_each_contact_list_into_one_row_per_value()
+    {
+        var target = await RunAsync();
+
+        Strings(target, "SELECT c.Type || '|' || c.Ordinal || '|' || c.Value " +
+                        "FROM PartyContact c JOIN Party p ON p.Id = c.PartyId " +
+                        "WHERE p.SourcePartyId='P1' ORDER BY c.Type, c.Ordinal")
+            .Should().Equal(
+                "email|1|alan.archer@example.test",
+                "email|2|alan@archer-farm.test",
+                "telephone|1|01392 000001",
+                "telephone|2|01392 000011");
+
+        Strings(target, "SELECT Telephone || '|' || Email FROM Party WHERE SourcePartyId='P1'")
+            .Should().Equal(["01392 000001|alan.archer@example.test"],
+                "Party carries the first value of each list, never the list itself");
+    }
+
+    /// <summary>Unlike names and addresses, contact lists are merged rather than one extract being
+    /// preferred: the holder's values follow sam_party's, and one both extracts carry is held once,
+    /// where sam_party lists it.</summary>
+    [Fact]
+    public async Task Merges_the_holder_contact_lists_after_sam_party_own()
+    {
+        var target = await RunAsync();
+
+        Strings(target, "SELECT c.Type || '|' || c.Ordinal || '|' || c.Value " +
+                        "FROM PartyContact c JOIN Party p ON p.Id = c.PartyId " +
+                        "WHERE p.SourcePartyId='P3' ORDER BY c.Type, c.Ordinal")
+            .Should().Equal(
+                "email|1|carol@cooper.test",
+                "email|2|c.cooper@holder.test",
+                "telephone|1|01872 000003",
+                "telephone|2|01872 000033");
+
+        // Whose values come first is what decides the first value, so it is still sam_party's.
+        Strings(target, "SELECT Telephone || '|' || Email FROM Party WHERE SourcePartyId='P3'")
+            .Should().Equal(["01872 000003|carol@cooper.test"]);
     }
 
     [Fact]
@@ -725,6 +778,7 @@ public sealed class DuckDbSqliteViewWriterTests : IDisposable
                 "ix_cts_open_location_keeper_post_code",
                 "ix_herd_holding",
                 "ix_holding_cph",
+                "ix_party_contact_type_value",
                 "ix_party_email",
                 "ix_party_role_herd_role",
                 "ix_party_role_holding_role",
@@ -786,10 +840,14 @@ public sealed class DuckDbSqliteViewWriterTests : IDisposable
         => Guid.TryParse(id, out _) && id[14] == '5' && id[19] == '8';
 
     /// <summary>What uniquely names a row, for the tests that walk every table. The SAM tables carry
-    /// a derived Id because other tables reference them; CtsOpenLocation has no dependants and uses
-    /// its natural key instead.</summary>
-    private static string KeyColumn(string table)
-        => table == "CtsOpenLocation" ? "LocationNumber" : "Id";
+    /// a derived Id because other tables reference them; CtsOpenLocation and PartyContact have no
+    /// dependants and use their natural keys instead.</summary>
+    private static string KeyColumn(string table) => table switch
+    {
+        "CtsOpenLocation" => "LocationNumber",
+        "PartyContact" => "PartyId || '|' || Type || '|' || Value",
+        _ => "Id"
+    };
 
     private static long Scalar(string databasePath, string sql)
     {
@@ -834,6 +892,24 @@ public sealed class DuckDbSqliteViewWriterTests : IDisposable
         }
 
         return rows;
+    }
+
+    /// <summary>How SQLite would run the query, as the detail lines of its plan.</summary>
+    private static string QueryPlan(string databasePath, string sql)
+    {
+        using var connection = Open(databasePath);
+        using var command = connection.CreateCommand();
+        command.CommandText = $"EXPLAIN QUERY PLAN {sql}";
+
+        var details = new List<string>();
+        using var reader = command.ExecuteReader();
+
+        while (reader.Read())
+        {
+            details.Add(reader.GetString(reader.GetOrdinal("detail")));
+        }
+
+        return string.Join(Environment.NewLine, details);
     }
 
     private static SqliteConnection Open(string databasePath)

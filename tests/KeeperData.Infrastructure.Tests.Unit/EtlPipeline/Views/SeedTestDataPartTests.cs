@@ -41,8 +41,8 @@ public sealed class SeedTestDataPartTests : IDisposable
             SELECT h.Cph
             FROM Holding h
             INNER JOIN PartyRole r ON r.HoldingId = h.Id
-            INNER JOIN Party p ON p.Id = r.PartyId
-            WHERE p.Email = 'defralivestock+single-holding@gmail.com' AND r.Role = 'holder'
+            INNER JOIN PartyContact c ON c.PartyId = r.PartyId
+            WHERE c.Type = 'email' AND c.Value = 'defralivestock+single-holding@gmail.com' AND r.Role = 'holder'
             """)
             .Should().Equal(["03/202/0021"]);
     }
@@ -58,6 +58,17 @@ public sealed class SeedTestDataPartTests : IDisposable
             FROM Party p WHERE p.SourcePartyId = 'TEST-SINGLE-HOLDING'
             """)
             .Should().Equal(["MR|Joe|Bloggs|01632 960 890|07700 900123|1 Old Farm|LS1 1AA"]);
+
+        Strings(target, """
+            SELECT c.Type || '|' || c.Ordinal || '|' || c.Value
+            FROM PartyContact c JOIN Party p ON p.Id = c.PartyId
+            WHERE p.SourcePartyId = 'TEST-SINGLE-HOLDING'
+            ORDER BY c.Type
+            """)
+            .Should().Equal(
+                "email|1|defralivestock+single-holding@gmail.com",
+                "mobile|1|07700 900123",
+                "telephone|1|01632 960 890");
 
         Strings(target, """
             SELECT h.FeatureName || '|' || h.CphType || '|' || h.Town || '|' || h.OsMapReference || '|' || typeof(h.Easting)
@@ -211,7 +222,7 @@ public sealed class SeedTestDataPartTests : IDisposable
         })
         {
             Strings(seeded, sql).Should().Equal(Strings(unseeded, sql),
-                "the additive policy writes to Party and PartyRole only");
+                "the additive policy writes to Party, PartyContact and PartyRole only");
         }
 
         const string existing = "SELECT group_concat(Id, '|') FROM (SELECT Id FROM PartyRole ORDER BY Id)";
@@ -230,22 +241,22 @@ public sealed class SeedTestDataPartTests : IDisposable
             SELECT h.Cph
             FROM Holding h
             INNER JOIN PartyRole r ON r.HoldingId = h.Id
-            INNER JOIN Party p ON p.Id = r.PartyId
-            WHERE p.Email = 'ct35tp4rty@example.test' AND r.Role = 'holder'
+            INNER JOIN PartyContact c ON c.PartyId = r.PartyId
+            WHERE c.Type = 'email' AND c.Value = 'ct35tp4rty@example.test' AND r.Role = 'holder'
             ORDER BY h.Cph
             """)
             .Should().Equal("01/234/5678", "02/345/6789");
     }
 
     [Fact]
-    public async Task Costs_the_read_model_one_party_and_one_role_per_holding()
+    public async Task Costs_the_read_model_one_party_one_contact_and_one_role_per_holding()
     {
         var seeded = await SeedAsync([AdditivePersona("CT35TP4RTY", "01/234/5678", "02/345/6789")]);
         var unseeded = await RunAsync("unseeded-counts.sqlite", SqliteViewDefinition.Parts);
 
         foreach (var (table, growth) in new[]
         {
-            ("Party", 1L), ("PartyRole", 2L), ("Holding", 0L), ("Herd", 0L), ("HoldingAnimalProfile", 0L)
+            ("Party", 1L), ("PartyContact", 1L), ("PartyRole", 2L), ("Holding", 0L), ("Herd", 0L), ("HoldingAnimalProfile", 0L)
         })
         {
             var sql = $"SELECT count(*) FROM {table}";
@@ -287,6 +298,10 @@ public sealed class SeedTestDataPartTests : IDisposable
 
         Scalar(target, "SELECT count(*) FROM Party WHERE SourcePartyId = 'CT35TP4RTY'").Should().Be(1L);
         Scalar(target, """
+            SELECT count(*) FROM PartyContact c JOIN Party p ON p.Id = c.PartyId
+            WHERE p.SourcePartyId = 'CT35TP4RTY'
+            """).Should().Be(1L);
+        Scalar(target, """
             SELECT count(*) FROM PartyRole r JOIN Party p ON p.Id = r.PartyId
             WHERE p.SourcePartyId = 'CT35TP4RTY'
             """).Should().Be(1L);
@@ -296,10 +311,10 @@ public sealed class SeedTestDataPartTests : IDisposable
     public void Declares_only_the_tables_the_policy_writes()
     {
         SeedTestDataPart.Create(SeedTestData.For(TestDataPolicy.Additive)).TableNames
-            .Should().Equal("Party", "PartyRole");
+            .Should().Equal("Party", "PartyContact", "PartyRole");
 
         SeedTestDataPart.Create(FullPersonas).TableNames
-            .Should().Contain(["Party", "Holding", "Herd", "HoldingAnimalProfile", "PartyRole"]);
+            .Should().Contain(["Party", "PartyContact", "Holding", "Herd", "HoldingAnimalProfile", "PartyRole"]);
     }
 
     /// <summary>Test data must never take a run down, whatever is wrong with it.</summary>

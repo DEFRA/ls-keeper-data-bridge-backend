@@ -30,8 +30,8 @@ public sealed record TestParty
 {
     public required string SourcePartyId { get; init; }
 
-    /// <summary>Lower case. The read model folds the real column and indexes it case-sensitively, so
-    /// a mixed-case seed would be unfindable by the equality match callers use.</summary>
+    /// <summary>Lower case. The read model folds real emails and callers find a party by an equality
+    /// match on PartyContact, so a mixed-case seed would be unfindable.</summary>
     public required string Email { get; init; }
 
     public string? PersonTitle { get; init; }

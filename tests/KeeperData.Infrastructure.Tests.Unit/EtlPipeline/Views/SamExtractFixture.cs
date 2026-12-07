@@ -110,14 +110,17 @@ public static class SamExtractFixture
                 ORGANISATION_NAME, TELEPHONE_NUMBER, INTERNET_EMAIL_ADDRESS,
                 PAON_DESCRIPTION, STREET, TOWN, LOCALITY, UK_INTERNAL_CODE, POSTCODE, COUNTRY_CODE, ROLES)
             VALUES
-                -- P1's address lives in sam_party alone, so it must come through untouched.
-                ('P1', 'Mr', 'Alan', 'Archer', NULL, '01392 000001', 'Alan.Archer@Example.TEST',
+                -- P1's address lives in sam_party alone, so it must come through untouched. Its
+                -- contact columns are lists: a repeat in another case and a sentinel among the
+                -- emails must both drop out.
+                ('P1', 'Mr', 'Alan', 'Archer', NULL, '01392 000001, 01392 000011',
+                 'Alan.Archer@Example.TEST, alan@archer-farm.test ,ALAN.ARCHER@example.test,-',
                  'Archer Farm', 'Mill Lane', 'Exeter', 'Exeter District', 'ENGLAND', 'EX1 2AA', 'GB', 'keeper,owner'),
                 -- P2 is also a holder, so its sentinels - address included - must give way to the
                 -- holder's real values.
                 ('P2', '-', '-', '-', NULL, ',', '', '-', '', NULL, NULL, NULL, '-', NULL, ''),
                 -- P3 carries the organisation placeholder, which must not make it an organisation.
-                ('P3', 'Ms', 'Carol', 'Cooper', 'No Organisation Name', NULL, NULL,
+                ('P3', 'Ms', 'Carol', 'Cooper', 'No Organisation Name', '01872 000003', 'carol@cooper.test',
                  NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL),
                 -- P6 exists nowhere else, so nothing can fill in what its sentinels stand for.
                 ('P6', '-', '', ',', NULL, '-', '   ', '-', ',', '', NULL, '-', '-', NULL, '-');
@@ -133,8 +136,10 @@ public static class SamExtractFixture
                  'Brenda.Baker@Example.TEST', 'Baker Cottage', 'Fore Street', 'Exeter', NULL, 'ENGLAND',
                  'EX1 3BB', 'GB', '01/234/5678, 02/345/6789'),
                 -- P3 has a real title - and address - in sam_party, which different ones here must
-                -- not displace.
-                ('P3', 'Dr', 'Carol', 'Cooper', NULL, NULL, NULL,
+                -- not displace. Its contact lists repeat sam_party's values alongside their own, and
+                -- the merge adds only the new ones, after sam_party's.
+                ('P3', 'Dr', 'Carol', 'Cooper', '01872 000033, 01872 000003', NULL,
+                 'Carol@Cooper.test, c.cooper@holder.test',
                  'Cooper House', 'Other Street', 'Truro', NULL, 'ENGLAND', 'TR1 1AA', 'GB', '99/999/9999'),
                 -- P4 is in no other extract, so the holder is the only thing that can name it - and
                 -- site it - at all.

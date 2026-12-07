@@ -51,7 +51,9 @@ public static class SeedTestDataPart
 
         if (personas.Count > 0)
         {
+            // Every persona carries an email, so each writes at least one contact.
             tables.Add("Party");
+            tables.Add("PartyContact");
         }
 
         if (claimed.Length > 0)
@@ -94,6 +96,7 @@ public static class SeedTestDataPart
         builder.AppendLine($"-- {persona.Name}");
 
         AppendParty(builder, persona.Party);
+        AppendContacts(builder, persona.Party);
 
         foreach (var holding in persona.Holdings)
         {
@@ -145,6 +148,34 @@ public static class SeedTestDataPart
             ("AddressPostcode", Literal(party.AddressPostcode)),
             ("AddressCountryCode", Literal(party.AddressCountryCode)),
             ("Roles", Literal(party.Roles)));
+
+    /// <summary>A persona holds one value of each kind, so each is the first - and only - in its
+    /// list. Callers find a party by the email held here rather than by Party.Email.</summary>
+    private static void AppendContacts(StringBuilder builder, TestParty party)
+    {
+        foreach (var (type, value) in new[]
+        {
+            ("telephone", party.Telephone),
+            ("mobile", party.Mobile),
+            ("email", party.Email)
+        })
+        {
+            if (string.IsNullOrWhiteSpace(value))
+            {
+                continue;
+            }
+
+            AppendInsert(builder, "PartyContact",
+                [
+                    $"EXISTS (SELECT 1 FROM target.Party WHERE Id = {PartyId(party)})",
+                    $"NOT EXISTS (SELECT 1 FROM target.PartyContact WHERE PartyId = {PartyId(party)} AND Type = {Literal(type)} AND Value = {Literal(value)})"
+                ],
+                ("PartyId", PartyId(party)),
+                ("Type", Literal(type)),
+                ("Value", Literal(value)),
+                ("Ordinal", Number(1)));
+        }
+    }
 
     private static void AppendHolding(StringBuilder builder, TestHolding holding)
         => AppendInsert(builder, "Holding",

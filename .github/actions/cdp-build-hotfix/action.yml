@@ -47,7 +47,7 @@ runs:
 
     # Get Docker secrets from Secrets Manager
     - name: Get Github Actions secrets from Secrets Manager
-      uses: aws-actions/aws-secretsmanager-get-secrets@v3
+      uses: aws-actions/aws-secretsmanager-get-secrets@v4
       with:
         secret-ids: |
           ,${{ inputs.secret-manager-docker-credentials }}

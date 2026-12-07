@@ -78,7 +78,7 @@ jobs:
           output: both
           thresholds: '60 80'
       - name: Add Coverage PR Comment
-        uses: marocchino/sticky-pull-request-comment@v3
+        uses: marocchino/sticky-pull-request-comment@5770ad5eb8f42dd2c4f34da00c94c5381e49af88 # v3.0.5
         if: github.event_name == 'pull_request'
         with:
           recreate: true
@@ -107,7 +107,7 @@ jobs:
       - name: Make LocalStack init script executable
         run: chmod +x ./working-dir/compose/start-localstack.sh
       - name: Run docker-compose
-        uses: hoverkraft-tech/compose-action@v3.2.2
+        uses: hoverkraft-tech/compose-action@2b5b9a275511b1f6f417d2095608d6290c10aec4 # v3.2.2
         env:
           NUGET_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:

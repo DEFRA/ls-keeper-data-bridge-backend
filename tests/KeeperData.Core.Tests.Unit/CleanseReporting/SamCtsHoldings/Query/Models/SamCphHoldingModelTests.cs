@@ -116,6 +116,58 @@ public class SamCphHoldingModelTests
     }
 
     [Fact]
+    public void GetEmailAddresses_ShouldSplitCommaSeparatedValues()
+    {
+        var model = CreateModel(
+            partyData: new[]
+            {
+                new Dictionary<string, object?>
+                {
+                    [DataFields.SamPartyFields.InternetEmailAddress] = "first@test.com, Second@Test.com,",
+                    [DataFields.SamPartyFields.TelephoneNumber] = null,
+                    [DataFields.SamPartyFields.MobileNumber] = null,
+                }
+            },
+            holderData: new[]
+            {
+                new Dictionary<string, object?>
+                {
+                    [DataFields.SamCphHolderFields.InternetEmailAddress] = "second@test.com , third@test.com",
+                    [DataFields.SamCphHolderFields.TelephoneNumber] = null,
+                    [DataFields.SamCphHolderFields.MobileNumber] = null,
+                }
+            });
+
+        model.GetEmailAddresses().Should().BeEquivalentTo(["first@test.com", "Second@Test.com", "third@test.com"]);
+    }
+
+    [Fact]
+    public void GetPhoneNumbers_ShouldSplitCommaSeparatedValues()
+    {
+        var model = CreateModel(
+            partyData: new[]
+            {
+                new Dictionary<string, object?>
+                {
+                    [DataFields.SamPartyFields.InternetEmailAddress] = null,
+                    [DataFields.SamPartyFields.TelephoneNumber] = "01234, 05678",
+                    [DataFields.SamPartyFields.MobileNumber] = " , 07700",
+                }
+            },
+            holderData: new[]
+            {
+                new Dictionary<string, object?>
+                {
+                    [DataFields.SamCphHolderFields.InternetEmailAddress] = null,
+                    [DataFields.SamCphHolderFields.TelephoneNumber] = "05678,01999",
+                    [DataFields.SamCphHolderFields.MobileNumber] = null,
+                }
+            });
+
+        model.GetPhoneNumbers().Should().BeEquivalentTo(["01234", "05678", "07700", "01999"]);
+    }
+
+    [Fact]
     public void GetEmailAddresses_WhenEmpty_ShouldReturnEmpty()
     {
         var model = CreateModel();

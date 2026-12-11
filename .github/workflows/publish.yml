@@ -7,12 +7,6 @@ on:
       - develop
       - 'feature/**'
 
-permissions:
-  id-token: write
-  contents: write
-  packages: read
-  pull-requests: write
-
 env:
   AWS_REGION: eu-west-2
   AWS_ACCOUNT_ID: "094954420758"
@@ -22,9 +16,14 @@ jobs:
     if: github.run_number != 1
     name: CDP-build-workflow
     runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: write
+      packages: read
+      pull-requests: write
     steps:
       - name: Check out code
-        uses: actions/checkout@v3
+        uses: actions/checkout@v7
       - name: Build and Publish
         # Vendored copy of DEFRA/cdp-build-action/build@main that can pass the NuGet feed token
         uses: ./.github/actions/cdp-build
@@ -44,11 +43,11 @@ jobs:
       packages: read
     steps:
       - name: Check out code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0 # Depth 0 required to see the tag the build job created
       - name: Set up .NET
-        uses: actions/setup-dotnet@v3
+        uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '10.0.x'
           source-url: https://nuget.pkg.github.com/DEFRA/index.json

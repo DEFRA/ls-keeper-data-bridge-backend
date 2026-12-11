@@ -122,11 +122,11 @@ namespace KeeperData.Bridge.Setup
 
             services.ConfigureHealthChecks();
 
-            services.ConfigureFeatureFlags(configuration);
+            services.ConfigureFeatureFlags();
 
-            services.ConfigureAuthentication(configuration);
+            services.ConfigureAuthentication();
 
-            services.ConfigureAuthorization(configuration);
+            services.ConfigureAuthorization();
 
             services.ConfigureOpenApiDocument();
 
@@ -172,12 +172,12 @@ namespace KeeperData.Bridge.Setup
             services.AddSingleton<IHealthCheckPublisher, HealthCheckMetricsPublisher>();
         }
 
-        private static void ConfigureFeatureFlags(this IServiceCollection services, IConfiguration configuration)
+        private static void ConfigureFeatureFlags(this IServiceCollection services)
         {
             services.AddOptions<FeatureFlags>().BindConfiguration(FeatureFlags.SectionName);
         }
 
-        private static void ConfigureAuthentication(this IServiceCollection services, IConfiguration configuration)
+        private static void ConfigureAuthentication(this IServiceCollection services)
         {
             services.AddOptions<ApiAuthenticationOptions>().BindConfiguration(ApiAuthenticationOptions.SectionName);
 
@@ -225,7 +225,7 @@ namespace KeeperData.Bridge.Setup
                 });
         }
 
-        private static void ConfigureAuthorization(this IServiceCollection services, IConfiguration configuration)
+        private static void ConfigureAuthorization(this IServiceCollection services)
         {
             services.AddAuthorization();
 
